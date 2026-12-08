@@ -24,7 +24,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import DATA_LIGHTS, DATA_STORE, DEVICE_TIMEOUT, DOMAIN, MANUFACTURER
 from .coordinator import GoveeLocalApiCoordinator, GoveeLocalConfigEntry
-from .patterns import PatternStore, pattern_label, pattern_name
+from .led_patterns import led_scene
+from .patterns import MODE_LEDS, PatternStore, pattern_label, pattern_name
 from .preview import animation
 from .scene_library import SceneLibrary, send_lines, send_scene
 from .segments import default_count, resample, segment_packets
@@ -215,7 +216,7 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
             if effect in self._pattern_effects:
                 if not self.is_on:
                     await self.coordinator.turn_on(self._device)
-                await self._async_send_colors(self._pattern_colors(effect))
+                await self._async_send_pattern(effect)
             elif effect in self._local_effects:
                 if not self.is_on:
                     await self.coordinator.turn_on(self._device)
@@ -280,7 +281,7 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
     def reported_segments(self) -> int:
         """Return the segment count reported by govee-local-api, if known."""
         capabilities = self._device.capabilities
-        return capabilities.segments_count if capabilities else 0
+        return int(capabilities.segments_count or 0) if capabilities else 0
 
     @property
     def segment_count(self) -> int:
@@ -330,6 +331,16 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
         colors = self._store.patterns.get(name, []) if self._store else []
         return resample(colors, self.segment_count)
 
+    async def _async_send_pattern(self, effect: str) -> None:
+        name = self._pattern_effects[effect]
+        meta = self._store.pattern_meta(name) if self._store else {"mode": "segments", "speed": 0}
+        if meta["mode"] == MODE_LEDS:
+            colors = self._store.patterns.get(name, []) if self._store else []
+            scene = led_scene(colors, speed=meta["speed"])
+            await self.hass.async_add_executor_job(send_scene, self._device.ip, scene)
+            return
+        await self._async_send_colors(self._pattern_colors(effect))
+
     async def _async_send_colors(self, colors: list[str | None]) -> None:
         await self.hass.async_add_executor_job(send_lines, self._device.ip, segment_packets(colors))
 
@@ -340,6 +351,25 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
         if not self.is_on:
             await self.coordinator.turn_on(self._device)
         await self.hass.async_add_executor_job(send_lines, self._device.ip, packets)
+        if final:
+            self._attr_effect = None
+            self._last_color_state = None
+            self.async_write_ha_state()
+
+    async def async_paint_leds(
+        self,
+        colors: list[str | None],
+        *,
+        speed: int = 0,
+        span: int = 0,
+        final: bool = True,
+    ) -> None:
+        if not self.available:
+            raise HomeAssistantError(f"{self.entity_id} is not responding")
+        scene = led_scene(colors, span=span, speed=speed)
+        if not self.is_on:
+            await self.coordinator.turn_on(self._device)
+        await self.hass.async_add_executor_job(send_scene, self._device.ip, scene)
         if final:
             self._attr_effect = None
             self._last_color_state = None

@@ -8,12 +8,21 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
 from .const import DATA_LIGHTS, DATA_STORE, DOMAIN
+from .led_patterns import MAX_LED_COLORS, MAX_LED_SPAN
+from .patterns import MODE_SEGMENTS, VALID_MODES
 from .segments import MAX_SEGMENTS
 
 ATTR_COLORS = "colors"
 ATTR_NAME = "name"
 ATTR_COUNT = "count"
+ATTR_MODE = "mode"
+ATTR_SPEED = "speed"
+ATTR_SPAN = "span"
 COLORS = vol.All(cv.ensure_list, vol.Length(min=1, max=MAX_SEGMENTS), [vol.Any(None, cv.string)])
+LED_COLORS = vol.All(
+    cv.ensure_list, vol.Length(min=1, max=MAX_LED_COLORS), [vol.Any(None, cv.string)]
+)
+BYTE = vol.All(vol.Coerce(int), vol.Range(min=0, max=255))
 
 
 def _lights(hass: HomeAssistant, call: ServiceCall):
@@ -37,9 +46,27 @@ def async_register(hass: HomeAssistant) -> None:
             except OSError as err:
                 raise HomeAssistantError(str(err)) from err
 
+    async def set_led_pattern(call: ServiceCall) -> None:
+        for light in _lights(hass, call):
+            try:
+                await light.async_paint_leds(
+                    call.data[ATTR_COLORS],
+                    speed=call.data[ATTR_SPEED],
+                    span=call.data[ATTR_SPAN],
+                )
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+            except OSError as err:
+                raise HomeAssistantError(str(err)) from err
+
     async def save_pattern(call: ServiceCall) -> None:
         try:
-            await store.async_save_pattern(call.data[ATTR_NAME], call.data[ATTR_COLORS])
+            await store.async_save_pattern(
+                call.data[ATTR_NAME],
+                call.data[ATTR_COLORS],
+                mode=call.data[ATTR_MODE],
+                speed=call.data[ATTR_SPEED],
+            )
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
@@ -59,9 +86,31 @@ def async_register(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        "set_led_pattern",
+        set_led_pattern,
+        vol.Schema(
+            {
+                **entity,
+                vol.Required(ATTR_COLORS): LED_COLORS,
+                vol.Optional(ATTR_SPEED, default=0): BYTE,
+                vol.Optional(ATTR_SPAN, default=0): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=MAX_LED_SPAN)
+                ),
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
         "save_segment_pattern",
         save_pattern,
-        vol.Schema({vol.Required(ATTR_NAME): cv.string, vol.Required(ATTR_COLORS): COLORS}),
+        vol.Schema(
+            {
+                vol.Required(ATTR_NAME): cv.string,
+                vol.Required(ATTR_COLORS): LED_COLORS,
+                vol.Optional(ATTR_MODE, default=MODE_SEGMENTS): vol.In(VALID_MODES),
+                vol.Optional(ATTR_SPEED, default=0): BYTE,
+            }
+        ),
     )
     hass.services.async_register(
         DOMAIN,

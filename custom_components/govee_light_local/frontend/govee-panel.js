@@ -1,4 +1,4 @@
-import "./govee-editor.js?v=1.1.0b1";
+import "./govee-editor.js?v=1.1.0b1-led1";
 
 const STYLE = `
   :host {

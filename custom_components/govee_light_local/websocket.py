@@ -9,9 +9,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DATA_LIGHTS, DATA_STORE, DOMAIN
-from .patterns import pattern_label
+from .led_patterns import MAX_LED_COLORS
+from .patterns import MODE_LEDS, MODE_SEGMENTS, VALID_MODES, pattern_label
 
-COLORS = vol.All(list, vol.Length(min=1, max=56), [vol.Any(None, str)])
+COLORS = vol.All(list, vol.Length(min=1, max=MAX_LED_COLORS), [vol.Any(None, str)])
 
 
 @callback
@@ -61,13 +62,18 @@ def ws_scenes(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         vol.Required("type"): "govee_light_local/preview",
         vol.Required("entity_id"): str,
         vol.Required("colors"): COLORS,
+        vol.Optional("mode", default=MODE_SEGMENTS): vol.In(VALID_MODES),
+        vol.Optional("speed", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
     }
 )
 @websocket_api.async_response
 async def ws_preview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     if light := _light(hass, connection, msg):
         try:
-            await light.async_paint(msg["colors"], final=False)
+            if msg["mode"] == MODE_LEDS:
+                await light.async_paint_leds(msg["colors"], speed=msg["speed"], final=False)
+            else:
+                await light.async_paint(msg["colors"], final=False)
         except HomeAssistantError as err:
             connection.send_error(msg["id"], "not_available", str(err))
             return
@@ -80,10 +86,12 @@ async def ws_preview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
 @websocket_api.websocket_command({vol.Required("type"): "govee_light_local/patterns"})
 @callback
 def ws_patterns(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    store = hass.data[DOMAIN][DATA_STORE]
     connection.send_result(
         msg["id"],
         {
             "label": pattern_label(hass.config.language),
-            "patterns": hass.data[DOMAIN][DATA_STORE].patterns,
+            "patterns": store.patterns,
+            "meta": store.all_meta(),
         },
     )

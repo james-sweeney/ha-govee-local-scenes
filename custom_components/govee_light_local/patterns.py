@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
+from .led_patterns import MAX_LED_COLORS
 from .segments import MAX_SEGMENTS, default_count, parse_color
 
 if TYPE_CHECKING:
@@ -13,6 +14,9 @@ STORAGE_VERSION = 1
 PATTERN_LABEL = "My patterns"
 PATTERN_LABELS = {"fr": "Mes motifs"}
 SEPARATOR = " · "
+MODE_SEGMENTS = "segments"
+MODE_LEDS = "leds"
+VALID_MODES = (MODE_SEGMENTS, MODE_LEDS)
 
 
 def pattern_label(language: str) -> str:
@@ -37,9 +41,9 @@ def normalize_name(name: str | None) -> str:
     return cleaned
 
 
-def normalize_colors(colors: list[str | None]) -> list[str | None]:
-    if not colors or len(colors) > MAX_SEGMENTS:
-        raise ValueError(f"A pattern needs between 1 and {MAX_SEGMENTS} colors")
+def normalize_colors(colors: list[str | None], *, max_colors: int = MAX_SEGMENTS) -> list[str | None]:
+    if not colors or len(colors) > max_colors:
+        raise ValueError(f"A pattern needs between 1 and {max_colors} colors")
     result: list[str | None] = []
     for color in colors:
         if color:
@@ -55,22 +59,61 @@ class PatternBook:
         data = data or {}
         self._patterns: dict[str, list[str | None]] = dict(data.get("patterns", {}))
         self._segments: dict[str, int] = dict(data.get("segments", {}))
+        self._meta: dict[str, dict[str, Any]] = {
+            k: dict(v) for k, v in data.get("meta", {}).items() if k in self._patterns
+        }
 
     @property
     def data(self) -> dict[str, Any]:
-        return {"patterns": dict(self._patterns), "segments": dict(self._segments)}
+        payload: dict[str, Any] = {
+            "patterns": dict(self._patterns),
+            "segments": dict(self._segments),
+        }
+        if self._meta:
+            payload["meta"] = {k: dict(v) for k, v in self._meta.items()}
+        return payload
 
     @property
     def patterns(self) -> dict[str, list[str | None]]:
         return dict(self._patterns)
 
-    def upsert(self, name: str | None, colors: list[str | None]) -> str:
+    def pattern_meta(self, name: str) -> dict[str, Any]:
+        meta = self._meta.get(name)
+        if not meta:
+            return {"mode": MODE_SEGMENTS, "speed": 0}
+        return {
+            "mode": meta.get("mode", MODE_SEGMENTS),
+            "speed": int(meta.get("speed", 0)),
+        }
+
+    def all_meta(self) -> dict[str, dict[str, Any]]:
+        return {name: self.pattern_meta(name) for name in self._patterns}
+
+    def upsert(
+        self,
+        name: str | None,
+        colors: list[str | None],
+        *,
+        mode: str = MODE_SEGMENTS,
+        speed: int = 0,
+    ) -> str:
+        if mode not in VALID_MODES:
+            raise ValueError(f"Unknown pattern mode: {mode}")
+        if not 0 <= int(speed) <= 255:
+            raise ValueError("Speed must be between 0 and 255")
         key = normalize_name(name)
-        self._patterns[key] = normalize_colors(colors)
+        limit = MAX_LED_COLORS if mode == MODE_LEDS else MAX_SEGMENTS
+        self._patterns[key] = normalize_colors(colors, max_colors=limit)
+        if mode == MODE_LEDS:
+            self._meta[key] = {"mode": MODE_LEDS, "speed": int(speed)}
+        else:
+            self._meta.pop(key, None)
         return key
 
     def remove(self, name: str | None) -> None:
-        self._patterns.pop(" ".join(str(name or "").split()), None)
+        key = " ".join(str(name or "").split())
+        self._patterns.pop(key, None)
+        self._meta.pop(key, None)
 
     def segment_count(self, fingerprint: str, sku: str, reported: int = 0) -> int:
         return self._segments.get(fingerprint, default_count(sku, reported))
@@ -101,8 +144,15 @@ class PatternStore(PatternBook):
         for listener in list(self._listeners):
             listener()
 
-    async def async_save_pattern(self, name: str, colors: list[str | None]) -> str:
-        key = self.upsert(name, colors)
+    async def async_save_pattern(
+        self,
+        name: str,
+        colors: list[str | None],
+        *,
+        mode: str = MODE_SEGMENTS,
+        speed: int = 0,
+    ) -> str:
+        key = self.upsert(name, colors, mode=mode, speed=speed)
         await self._async_commit()
         return key
 

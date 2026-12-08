@@ -49,10 +49,29 @@ class PatternBookTest(unittest.TestCase):
 
     def test_data_round_trip(self):
         self.book.upsert("A", ["#ff0000"])
+        self.book.upsert("Tree LEDs", ["#ff0000", "#00ff00", "#0000ff"], mode="leds", speed=42)
         self.book.set_segment_count("x", 9)
         copy = patterns.PatternBook(self.book.data)
-        self.assertEqual(copy.patterns, {"A": ["#ff0000"]})
+        self.assertEqual(
+            copy.patterns,
+            {"A": ["#ff0000"], "Tree LEDs": ["#ff0000", "#00ff00", "#0000ff"]},
+        )
+        self.assertEqual(copy.pattern_meta("A"), {"mode": "segments", "speed": 0})
+        self.assertEqual(copy.pattern_meta("Tree LEDs"), {"mode": "leds", "speed": 42})
         self.assertEqual(copy.segment_count("x", "H6076"), 9)
+
+    def test_led_mode_allows_up_to_77_colors_and_cleans_meta_on_remove(self):
+        colors = ["#ff0000"] * 77
+        self.book.upsert("Long", colors, mode="leds", speed=10)
+        self.assertEqual(len(self.book.patterns["Long"]), 77)
+        self.assertEqual(self.book.pattern_meta("Long"), {"mode": "leds", "speed": 10})
+        self.book.remove("Long")
+        self.assertNotIn("Long", self.book.patterns)
+        self.assertEqual(self.book.pattern_meta("Long"), {"mode": "segments", "speed": 0})
+        with self.assertRaises(ValueError):
+            self.book.upsert("TooLong", ["#ff0000"] * 78, mode="leds")
+        with self.assertRaises(ValueError):
+            self.book.upsert("BadMode", ["#ff0000"], mode="invalid")
 
 
 class PatternNameTest(unittest.TestCase):
