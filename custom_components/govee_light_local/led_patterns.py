@@ -8,7 +8,7 @@ from .segments import parse_color
 MAX_LED_COLORS = 77  # 1-byte record length: 23 + 3*N <= 255
 MAX_LED_SPAN = 255
 DEFAULT_ACTIVATION_CODE = 12402  # Festival · Easter; proven type-2 carrier
-DEFAULT_TRAILER = bytes.fromhex("1000fc00008000")
+DEFAULT_TRAILER = bytes(7)  # 00000000000000 = static (Easter's 1000fc... trailer flashes)
 RGBIC_SCENE_TYPE = 2
 
 

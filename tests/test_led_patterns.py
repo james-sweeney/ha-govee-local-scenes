@@ -20,7 +20,7 @@ class LedPatternsTest(unittest.TestCase):
         scene = led_patterns.led_scene(["#ff0000", "#00ff00", "#0000ff"], span=200)
         self.assertEqual(scene["code"], 12402)
         self.assertEqual(scene["type"], 2)
-        self.assertEqual(scene["param"], "ASDIAAABAgH//wAAFBQBABQD/wAAAP8AAAD/EAD8AACAAA==")
+        self.assertEqual(scene["param"], "ASDIAAABAgH//wAAFBQBABQD/wAAAP8AAAD/AAAAAAAAAA==")
         frames = [
             f.hex()
             for f in scene_library.scene_packets(scene["code"], scene["param"], scene["type"])
@@ -29,8 +29,8 @@ class LedPatternsTest(unittest.TestCase):
             frames,
             [
                 "a3000103020120c80000010201ffff0000141448",
-                "a30101001403ff000000ff000000ff1000fc00a7",
-                "a3ff0080000000000000000000000000000000dc",
+                "a30101001403ff000000ff000000ff000000004b",
+                "a3ff00000000000000000000000000000000005c",
                 "3305047230000000000000000000000000000070",
             ],
         )
