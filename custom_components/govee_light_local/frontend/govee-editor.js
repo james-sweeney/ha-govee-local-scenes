@@ -1,7 +1,15 @@
 const PALETTE = ["#ff2d20", "#ff8a00", "#ffd60a", "#30d158", "#00c7be", "#0a84ff", "#5e5ce6", "#bf5af2", "#ff375f", "#ffffff"];
 const MAX_SEGMENTS = 56;
 const MAX_LED_COLORS = 77;
+const MIN_ANIM_SPEED = 160;
 const FALLBACK_LAYER = { mode: 0, pattern: 2, speed: 120, bright: { max: 255, min: 255, kind: 0, rate: 0 }, reverse: false };
+
+const pctToSpeed = (pct) => (pct <= 0 ? 0 : Math.round(MIN_ANIM_SPEED + ((pct - 1) * (255 - MIN_ANIM_SPEED)) / 99));
+const speedToPct = (speed) => {
+  if (!speed || speed <= 0) return 0;
+  if (speed <= MIN_ANIM_SPEED) return 1;
+  return Math.max(1, Math.min(100, Math.round(1 + ((speed - MIN_ANIM_SPEED) * 99) / (255 - MIN_ANIM_SPEED))));
+};
 
 const TEXT = {
   en: {
@@ -390,7 +398,7 @@ class GoveeSegmentEditor extends HTMLElement {
         </div>
         <div class="speed-row hidden" id="speedRow">
           <span id="lblSpeed"></span>
-          <input type="range" id="speed" min="0" max="255" value="0">
+          <input type="range" id="speed" min="0" max="100" value="0">
           <span id="speedVal"></span>
         </div>
         <div class="label" id="lblColor"></div>
@@ -439,8 +447,9 @@ class GoveeSegmentEditor extends HTMLElement {
     this._$("modeSegments").onclick = () => this._setMode("segments");
     this._$("modeLeds").onclick = () => this._setMode("leds");
     this._$("speed").oninput = (e) => {
-      this._speed = Number(e.target.value);
-      this._$("speedVal").textContent = this._speed === 0 ? this._t.staticLabel : String(this._speed);
+      const pct = Number(e.target.value);
+      this._speed = pctToSpeed(pct);
+      this._$("speedVal").textContent = pct === 0 ? this._t.staticLabel : `${pct}%`;
       clearTimeout(this._timer);
       this._timer = setTimeout(() => this._preview(), 120);
     };
@@ -495,8 +504,9 @@ class GoveeSegmentEditor extends HTMLElement {
     this._$("modeLeds").classList.toggle("on", this._mode === "leds");
     this._$("speedRow").classList.toggle("hidden", this._mode !== "leds");
     this._$("lblSpeed").textContent = t.speed;
-    this._$("speed").value = String(this._speed);
-    this._$("speedVal").textContent = this._speed === 0 ? t.staticLabel : String(this._speed);
+    const speedPct = speedToPct(this._speed);
+    this._$("speed").value = String(speedPct);
+    this._$("speedVal").textContent = speedPct === 0 ? t.staticLabel : `${speedPct}%`;
     this._$("count").textContent = this._mode === "leds" ? t.leds(this._count) : t.segments(this._count);
     this._renderStrip();
     this._renderPalette();
